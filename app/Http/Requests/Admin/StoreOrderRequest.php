@@ -20,12 +20,10 @@ class StoreOrderRequest extends FormRequest
         $this->merge(['phone' => Phone::normalize($this->input('phone'))]);
     }
 
-    public function rules()
+    /** The rules of an order line, shared with editing an order's lines. */
+    protected static function lineRules(): array
     {
         return [
-            'phone' => ['required', 'regex:/^09\d{9}$/'],
-            'customer_name' => ['nullable', 'string', 'max:255'],
-
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.variation_id' => ['nullable', 'integer', 'exists:variations,id'],
             'lines.*.title' => ['nullable', 'string', 'max:255', 'required_without:lines.*.variation_id'],
@@ -38,6 +36,14 @@ class StoreOrderRequest extends FormRequest
             'lines.*.design_id' => ['nullable', 'integer'],
             'lines.*.image_ids' => ['nullable', 'array', 'max:' . \App\Models\OrderItemImage::MAX_PER_LINE],
             'lines.*.image_ids.*' => ['integer'],
+        ];
+    }
+
+    public function rules()
+    {
+        return self::lineRules() + [
+            'phone' => ['required', 'regex:/^09\d{9}$/'],
+            'customer_name' => ['nullable', 'string', 'max:255'],
 
             'address' => ['required', 'string', 'max:1000'],
             'city' => ['nullable', 'string', 'max:255'],

@@ -5,7 +5,6 @@ namespace App\Services\Reports;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Services\Dashboard\DashboardReport;
-use App\Services\Quotes\QuoteTotals;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -96,12 +95,10 @@ class DeliveredOrders
             ->values();
     }
 
-    /** What the order is worth: the quote's payable amount when it came from one, else total (with shipping) minus discount. */
+    /** What the order is worth: its total (with shipping) minus discount. An order from a quote may have been edited since. */
     public static function revenue(Order $order): int
     {
-        $quote = $order->quote;
-
-        return $quote ? (int) QuoteTotals::for($quote)['payable'] : (int) round($order->total - $order->discount_amount);
+        return $order->payableTotal();
     }
 
     /** Latest activity-log time at which each order was set to delivered. */

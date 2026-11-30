@@ -42,7 +42,7 @@ class DeliveredOrderReportTest extends TestCase
 
         $order = Order::create([
             'uuid' => "o{$n}", 'user_id' => null, 'address' => 'x', 'city' => 'x', 'county' => 'x', 'postal_code' => '1',
-            'phone' => '1', 'status' => $status, 'payment_method' => 'CHEQUE', 'total' => 1, 'quote_id' => $quote->id, 'source' => 'staff',
+            'phone' => '1', 'status' => $status, 'payment_method' => 'CHEQUE', 'total' => 20500000, 'discount_amount' => 1000000, 'quote_id' => $quote->id, 'source' => 'staff',
         ]);
         $quote->order_id = $order->id;
         $quote->save();

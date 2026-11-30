@@ -16,7 +16,8 @@ use Illuminate\Validation\ValidationException;
 class QuoteService
 {
     /**
-     * Record a payment on a quote. The first payment creates the production order.
+     * Record a payment on a quote. The first payment creates the production order; later ones are payments on that
+     * order and follow its rules.
      */
     public function recordPayment(Quote $quote, int $amount, string $method, string $paidAt, ?string $reference, ?User $staff, array $receiptIds = []): Quote
     {
@@ -32,28 +33,24 @@ class QuoteService
             if ($quote->status === 'cancelled') {
                 throw ValidationException::withMessages(['quote' => ['این پیش‌فاکتور لغو شده است.']]);
             }
+            if ($quote->order_id && ($order = Order::find($quote->order_id))) {
+                if ($order->isClosed()) {
+                    throw ValidationException::withMessages(['quote' => ['سفارش این پیش‌فاکتور لغو یا مرجوع شده است و پرداخت جدید ثبت نمی‌شود.']]);
+                }
+
+                return null; // recorded below, outside this lock: order payments lock the order before the quote
+            }
 
             $totals = QuoteTotals::for($quote);
             if ($amount > $totals['remaining']) {
                 throw ValidationException::withMessages(['amount' => ['مبلغ پرداخت بیشتر از مانده پیش‌فاکتور است.']]);
             }
 
-            if ($quote->order_id) {
-                $current = Order::whereKey($quote->order_id)->value('status');
-                if (in_array($current, [OrderStatus::CANCELED->value, OrderStatus::RETURNED->value], true)) {
-                    throw ValidationException::withMessages(['quote' => ['سفارش این پیش‌فاکتور لغو یا مرجوع شده است و پرداخت جدید ثبت نمی‌شود.']]);
-                }
-            }
-
             $methodEnum = PaymentMethods::fromName($method);
             $paidAtDate = \Illuminate\Support\Carbon::parse($paidAt);
 
-            $order = $quote->order_id ? Order::find($quote->order_id) : null;
-            if (!$order) {
-                $order = $this->createOrder($quote, $totals, $methodEnum);
-                $quote->order_id = $order->id;
-                $createdOrder = $order;
-            }
+            $createdOrder = $this->createOrder($quote, $totals, $methodEnum);
+            $quote->order_id = $createdOrder->id;
 
             $payment = new Payment([
                 'uuid' => (string) Str::uuid(),
@@ -64,7 +61,7 @@ class QuoteService
                 'gateway' => null,
                 'ref_id' => $reference,
                 'user_id' => $quote->user_id,
-                'order_id' => $order->id,
+                'order_id' => $createdOrder->id,
             ]);
             $payment->created_at = $paidAtDate;
             $payment->updated_at = $paidAtDate;
@@ -78,16 +75,21 @@ class QuoteService
             return $quote->fresh(['lines', 'order', 'createdBy']);
         });
 
-        if ($recorded && $result->lead_id) {
-            app(\App\Services\Leads\LeadService::class)->quotePaid($result, $recorded, (bool) $createdOrder, $staff);
-        } elseif ($recorded && $createdOrder) {
+        if (!$result) {
+            $order = Order::findOrFail($quote->fresh()->order_id);
+            app(\App\Services\Payment\OrderPaymentService::class)->record($order, $amount, $method, $paidAt, $reference, $staff, $receiptIds);
+
+            return $quote->fresh(['lines', 'order', 'createdBy']);
+        }
+
+        if ($result->lead_id) {
+            app(\App\Services\Leads\LeadService::class)->quotePaid($result, $recorded, true, $staff);
+        } else {
             // A quote typed without a lead still closes the customer's open lead, found by phone.
             app(\App\Services\Leads\LeadService::class)->orderPaid($createdOrder->fresh(), $recorded, 'payment', $staff);
         }
 
-        if ($createdOrder) {
-            app(\App\Services\Orders\OrderNotifier::class)->notify($createdOrder, 'confirmed');
-        }
+        app(\App\Services\Orders\OrderNotifier::class)->notify($createdOrder, 'confirmed');
 
         return $result;
     }

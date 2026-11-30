@@ -14,6 +14,11 @@ use App\Enums\OrderStatus;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateOrderRequest;
+use App\Http\Requests\Admin\UpdateOrderDetailsRequest;
+use App\Http\Requests\Admin\UpdateOrderLinesRequest;
+use App\Services\Payment\OrderPaymentService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use App\Http\Resources\Admin\OrderListAdminResource;
 use App\Http\Resources\Admin\OrderShowAdminResource;
 use App\Http\Resources\Admin\ShippingListAdminResource;
@@ -49,6 +54,51 @@ class OrderController extends Controller
         $order = $service->create($request->validated(), $request->user());
 
         return (new OrderShowAdminResource($order->load('items', 'payments', 'user')))->response()->setStatusCode(201);
+    }
+
+    public function updateDetails(UpdateOrderDetailsRequest $request, Order $order)
+    {
+        DB::transaction(function () use ($request, $order) {
+            $order = Order::whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+            if (!$order->canEditDetails()) {
+                throw ValidationException::withMessages(['order' => ['اطلاعات سفارشِ ارسال‌شده، لغوشده یا مرجوعی قابل ویرایش نیست.']]);
+            }
+
+            // The text columns are not nullable: an emptied field is stored as an empty string.
+            $data = $request->validated();
+            foreach (['city', 'county', 'postal_code'] as $field) {
+                if (array_key_exists($field, $data)) {
+                    $data[$field] = (string) $data[$field];
+                }
+            }
+            $order->update($data);
+        });
+
+        return new OrderShowAdminResource($order->fresh());
+    }
+
+    public function updateLines(UpdateOrderLinesRequest $request, Order $order, OrderCreationService $service)
+    {
+        $result = $service->updateLines($order, $request->validated(), $request->user());
+
+        return (new OrderShowAdminResource($result['order']->fresh()))
+            ->additional(['rebuilt_lines' => $result['rebuilt']]);
+    }
+
+    public function recordPayment(Request $request, Order $order, OrderPaymentService $payments)
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'integer', 'min:1'],
+            'method' => ['required', 'in:CARD,CASH,CASH_RECEIVED,CHEQUE,OTHER'],
+            'paid_at' => ['required', 'date_format:Y-m-d'],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'receipt_ids' => ['nullable', 'array', 'max:10'],
+            'receipt_ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $payments->record($order, (int) $data['amount'], $data['method'], $data['paid_at'], $data['reference'] ?? null, $request->user(), $data['receipt_ids'] ?? []);
+
+        return (new OrderShowAdminResource($order->fresh()))->response()->setStatusCode(201);
     }
 
     /** Choices for the create-order form. */

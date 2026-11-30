@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Enums\WorkOrderState;
 use App\Http\Requests\CheckoutRequest;
 use App\Support\Attribution;
 use App\Support\Channel;
@@ -56,7 +57,7 @@ class Order extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['status'])
+            ->logOnly(['status', 'address', 'city', 'county', 'postal_code', 'phone', 'description'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
@@ -79,6 +80,56 @@ class Order extends Model
     public function quote()
     {
         return $this->belongsTo(Quote::class);
+    }
+
+    /** Delivery details stay editable until the order has shipped or is closed. */
+    public function canEditDetails(): bool
+    {
+        return !in_array($this->statusValue(), [
+            OrderStatus::SHIPPING->value,
+            OrderStatus::DELIVERED->value,
+            OrderStatus::RETURNED->value,
+            OrderStatus::CANCELED->value,
+        ], true);
+    }
+
+    /** Why the lines cannot be edited, or null when they can. */
+    public function linesLockedReason(): ?string
+    {
+        if ($this->source !== 'staff') {
+            return 'ردیف‌های سفارش سایت قابل ویرایش نیست.';
+        }
+        if (!in_array($this->statusValue(), [OrderStatus::PENDING->value, OrderStatus::PAID->value, OrderStatus::CONFIRMED->value], true)) {
+            return 'ردیف‌ها فقط پیش از شروع تولید قابل ویرایش است.';
+        }
+
+        $started = $this->workOrders()
+            ->where(fn ($q) => $q->where('state', '!=', WorkOrderState::WAITING->value)
+                ->orWhereHas('materials', fn ($m) => $m->where('consumed_quantity', '>', 0)->orWhere('wasted_quantity', '>', 0)))
+            ->exists();
+
+        return $started ? 'تولید این سفارش شروع شده است و ردیف‌ها قابل ویرایش نیست.' : null;
+    }
+
+    public function isClosed(): bool
+    {
+        return in_array($this->statusValue(), [OrderStatus::CANCELED->value, OrderStatus::RETURNED->value], true);
+    }
+
+    public function paidAmount(): int
+    {
+        return (int) $this->payments()->where('status', Payment::STATUS_PAID)->sum('amount');
+    }
+
+    /** What the customer owes in all: lines and shipping, less the discount. */
+    public function payableTotal(): int
+    {
+        return (int) round($this->total - $this->discount_amount);
+    }
+
+    private function statusValue(): string
+    {
+        return $this->status instanceof OrderStatus ? $this->status->value : (string) $this->status;
     }
 
     public function getQuoteNumberAttribute()

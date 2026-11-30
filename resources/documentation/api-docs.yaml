@@ -161,6 +161,126 @@ paths:
                 items:
                   type: integer
 
+  /orders/{uuid}/details:
+    put:
+      tags:
+        - Orders
+      summary: Edit an order's delivery details (permission orders.create).
+      description: Any source. Refused once the order is shipping, delivered, returned or cancelled. Omitted optional fields keep their value.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: uuid
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address, phone]
+              properties:
+                address: {type: string}
+                city: {type: string, nullable: true}
+                county: {type: string, nullable: true}
+                postal_code: {type: string, nullable: true}
+                phone: {type: string}
+                description: {type: string, nullable: true, description: Order notes}
+      responses:
+        "200":
+          description: The updated order.
+        "403":
+          description: Missing permission.
+        "422":
+          description: Validation failed or the order cannot take this change.
+
+  /orders/{uuid}/lines:
+    put:
+      tags:
+        - Orders
+      summary: Replace the lines, shipping price and discount of a staff order (permission orders.create).
+      description: Only while the order is PENDING, PAID or CONFIRMED and no work order has started. Lines with an id are updated, lines without one are added, missing ones are removed. A change of quantity, variation or design rebuilds that work order and is refused when the work order was customised. The payable total may not drop below what is paid. The response lists rebuilt_lines.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: uuid
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines, shipping_price]
+              properties:
+                shipping_price: {type: integer}
+                discount_amount: {type: integer}
+                lines:
+                  type: array
+                  items:
+                    type: object
+                    required: [quantity]
+                    properties:
+                      id: {type: integer, description: Existing line}
+                      variation_id: {type: integer, nullable: true}
+                      title: {type: string, description: Required without variation_id}
+                      quantity: {type: integer}
+                      unit_price: {type: integer, description: Required without variation_id}
+                      description: {type: string, nullable: true}
+                      dimensions: {type: string, nullable: true}
+                      color: {type: string, nullable: true}
+                      color_id: {type: integer, nullable: true}
+                      design_id: {type: integer, nullable: true}
+                      image_ids: {type: array, items: {type: integer}, description: New lines only}
+      responses:
+        "200":
+          description: The updated order.
+        "403":
+          description: Missing permission.
+        "422":
+          description: Validation failed or the order cannot take this change.
+
+  /orders/{uuid}/payments:
+    post:
+      tags:
+        - Orders
+      summary: Record a payment staff received on an order (permission payments.record).
+      description: Refused for cancelled or returned orders and above the remaining balance. CARD and CHEQUE need receipt_ids. A linked quote takes the matching paid status.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: uuid
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, method, paid_at]
+              properties:
+                amount: {type: integer}
+                method: {type: string, enum: [CARD, CASH, CASH_RECEIVED, CHEQUE, OTHER]}
+                paid_at: {type: string, format: date}
+                reference: {type: string, nullable: true}
+                receipt_ids: {type: array, items: {type: integer}}
+      responses:
+        "201":
+          description: The order with the new payment.
+        "403":
+          description: Missing permission.
+        "422":
+          description: Validation failed or the order cannot take this change.
+
   /colors:
     get:
       tags:

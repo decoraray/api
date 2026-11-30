@@ -199,6 +199,7 @@ Route::prefix('v1')
                     // payments.record
                     Route::middleware('permission:payments.record')->group(function () {
                         Route::post('quotes/{quote}/payments', 'QuoteController@recordPayment');
+                        Route::post('orders/{order:uuid}/payments', 'OrderController@recordPayment');
                         Route::patch('payments/{payment}', 'PaymentController@update');
                     });
 
@@ -322,6 +323,8 @@ Route::prefix('v1')
                     // orders.create
                     Route::middleware('permission:orders.create')->group(function () {
                         Route::post('orders', 'OrderController@store');
+                        Route::put('orders/{order:uuid}/details', 'OrderController@updateDetails');
+                        Route::put('orders/{order:uuid}/lines', 'OrderController@updateLines');
                         // uploaded first, attached to a line when the order is saved
                         Route::post('order-line-images', 'OrderLineImageController@store');
                         Route::get('orders-customer', 'OrderController@customerLookup');

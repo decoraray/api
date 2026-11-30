@@ -305,4 +305,43 @@ class QuoteApiTest extends TestCase
         $this->postJson('/api/v1/admin/quotes', $this->payload(['lines' => [['description' => 'x', 'color_id' => 99999, 'quantity' => 1, 'unit_price' => 1]]]), $h)
             ->assertStatus(422)->assertJsonValidationErrors('lines.0.color_id');
     }
+
+    public function test_after_the_order_is_edited_its_total_governs_the_quote_balance()
+    {
+        $h = $this->header('Sales');
+        $quote = $this->create('Sales', ['lines' => [['description' => 'کمد', 'quantity' => 1, 'unit_price' => 36000000]]]);
+        $this->postJson("/api/v1/admin/quotes/{$quote->id}/payments", ['amount' => 21600000, 'method' => 'CASH_RECEIVED', 'paid_at' => '2026-11-15'], $h)->assertStatus(201);
+        $order = Order::findOrFail($quote->fresh()->order_id);
+
+        $line = $order->items()->sole();
+        $this->putJson("/api/v1/admin/orders/{$order->uuid}/lines", [
+            'lines' => [['id' => $line->id, 'title' => $line->title, 'quantity' => 1, 'unit_price' => 40000000]],
+            'shipping_price' => 0,
+        ], $h)->assertOk();
+
+        $totals = $this->getJson("/api/v1/admin/quotes/{$quote->id}", $h)->assertOk()->json('data.totals');
+        $this->assertSame([40000000, 18400000, 36000000], [$totals['payable'], $totals['remaining'], $totals['lines']]);
+
+        $this->postJson("/api/v1/admin/quotes/{$quote->id}/payments", ['amount' => 18400001, 'method' => 'CASH_RECEIVED', 'paid_at' => '2026-11-16'], $h)
+            ->assertStatus(422)->assertJsonValidationErrors('amount');
+        $this->postJson("/api/v1/admin/quotes/{$quote->id}/payments", ['amount' => 18400000, 'method' => 'CASH_RECEIVED', 'paid_at' => '2026-11-16'], $h)
+            ->assertStatus(201);
+        $this->assertSame('paid', $quote->fresh()->status);
+    }
+
+    public function test_lowering_a_paid_quotes_order_keeps_it_paid_and_raising_it_reopens_the_balance()
+    {
+        $h = $this->header('Sales');
+        $quote = $this->create('Sales', ['lines' => [['description' => 'کمد', 'quantity' => 1, 'unit_price' => 1000000]]]);
+        $this->postJson("/api/v1/admin/quotes/{$quote->id}/payments", ['amount' => 1000000, 'method' => 'CASH_RECEIVED', 'paid_at' => '2026-11-15'], $h)->assertStatus(201);
+        $order = Order::findOrFail($quote->fresh()->order_id);
+        $line = $order->items()->sole();
+
+        $this->putJson("/api/v1/admin/orders/{$order->uuid}/lines", [
+            'lines' => [['id' => $line->id, 'title' => $line->title, 'quantity' => 2, 'unit_price' => 1000000]],
+            'shipping_price' => 0,
+        ], $h)->assertOk();
+
+        $this->assertSame('deposit_paid', $quote->fresh()->status);
+    }
 }
