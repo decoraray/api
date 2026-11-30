@@ -31,7 +31,9 @@ class OrderShowAdminResource extends JsonResource
             'status_color' => OrderStatus::tryFrom($status)->color(),
             'shipping' => $this->shipping?->name,
             'shipping_price' => $this->when($request->user()?->can('prices.view'), $this->shipping?->price),
-            'items_total' => $this->when($request->user()?->can('prices.view'), $this->items->sum('price')),
+            // What this order was charged for shipping (`shipping_price` is the method's current price).
+            'shipping_amount' => $this->when($request->user()?->can('prices.view'), fn () => (int) $this->total - (int) $this->items->sum(fn ($i) => $i->price * $i->quantity)),
+            'items_total' => $this->when($request->user()?->can('prices.view'), $this->items->sum(fn ($i) => $i->price * $i->quantity)),
             'total' => $this->when($request->user()?->can('prices.view'), $this->total),
             'payment_method' => PaymentMethods::fromName($this->payment_method)->value, // its "cash , partial , online " in the db 
             'payableAmount' => $this->when($request->user()?->can('prices.view'), $this->payableAmount),
@@ -49,6 +51,11 @@ class OrderShowAdminResource extends JsonResource
             'tracked_link' => $this->trackedLink ? ['code' => $this->trackedLink->code] : null,
             'quote_id' => $this->quote_id,
             'quote_number' => $this->quote_number,
+            // What can still be done with the order; the permission for each action is checked by its route.
+            'can_edit_details' => $this->canEditDetails(),
+            'can_edit_lines' => $this->linesLockedReason() === null,
+            'lines_locked_reason' => $this->linesLockedReason(),
+            'can_record_payment' => !$this->isClosed() && $this->payableTotal() > $this->paidAmount(),
             'notifications' => $this->notifications()->latest('id')->get()
                 ->map(fn ($n) => [
                     'event' => $n->event,

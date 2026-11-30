@@ -70,6 +70,18 @@ class WorkOrderDesignService
         });
     }
 
+    /**
+     * Throws away the plan and copies it again from `$design`, or the line's design when none is given. Adders added
+     * by hand stay. The caller releases reservations first.
+     */
+    public function rebuild(WorkOrder $workOrder, Item $item, ?ProductDesign $design = null): void
+    {
+        $workOrder->parts()->delete();
+        $workOrder->materials()->delete();
+        $workOrder->adders()->where('from_design', true)->get()->each->delete();
+        $this->copyDesign($workOrder, $design ?? $this->resolver->forItem($item), $item->unsetRelation('variation'));
+    }
+
     /** @param array<int, array> $parts validated parts in order */
     public function replaceParts(WorkOrder $workOrder, array $parts): WorkOrder
     {

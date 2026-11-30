@@ -7,11 +7,14 @@ use App\Enums\PaymentMethods;
 use App\Models\Item;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Quote;
 use App\Models\Shipping;
 use App\Models\User;
 use App\Models\Variation;
 use App\Support\Channel;
 use App\Services\Production\DesignResolver;
+use App\Services\Production\WorkOrderService;
+use App\Services\Quotes\QuoteService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -88,21 +91,7 @@ class OrderCreationService
             $images->assertAvailable($lines, $staff);
 
             foreach ($lines as $line) {
-                $item = Item::create([
-                    'title' => $line['title'],
-                    'slug' => $line['slug'],
-                    'order_id' => $order->id,
-                    'product_id' => $line['product_id'],
-                    'variation_id' => $line['variation_id'],
-                    'quantity' => $line['quantity'],
-                    'price' => $line['unit_price'],
-                    'discount' => 0,
-                    'description' => $line['description'],
-                    'dimensions' => $line['dimensions'],
-                    'color' => $line['color'],
-                    'color_id' => $line['color_id'],
-                    'design_id' => $line['design_id'],
-                ]);
+                $item = Item::create(['order_id' => $order->id, 'discount' => 0] + $this->itemAttributes($line));
                 $images->attach($item, $line['image_ids']);
             }
 
@@ -164,25 +153,163 @@ class OrderCreationService
         ]);
     }
 
-    /** Fills title, slug, product and price from the catalog unless the staff overrode them. */
-    private function resolveLines(array $input): array
+    /**
+     * Replaces the lines, shipping price and discount of a staff order before production starts. A line with an `id`
+     * updates that line, a line without one is added, and a line left out is removed.
+     *
+     * @return array{order: Order, rebuilt: string[]} `rebuilt` names the lines whose work order plan was rebuilt
+     */
+    public function updateLines(Order $order, array $data, ?User $staff): array
+    {
+        return DB::transaction(function () use ($order, $data, $staff) {
+            $order = Order::whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+            // Held until commit, so the workshop cannot start one of these while the lines change.
+            $order->workOrders()->lockForUpdate()->get();
+
+            if ($reason = $order->linesLockedReason()) {
+                throw ValidationException::withMessages(['order' => [$reason]]);
+            }
+
+            $items = $order->items()->with('images')->orderBy('id')->get()->keyBy('id');
+            $lines = $this->resolveLines($data['lines'], $items);
+
+            $shipping = (int) $data['shipping_price'];
+            $discount = (int) ($data['discount_amount'] ?? 0);
+            $totals = $this->totals($lines, $shipping, $discount);
+            $payable = $totals['lines'] + $shipping - $discount;
+            if ($payable < 0) {
+                throw ValidationException::withMessages(['discount_amount' => ['تخفیف نمی‌تواند بیشتر از مبلغ سفارش باشد.']]);
+            }
+            if ($payable < $order->paidAmount()) {
+                throw ValidationException::withMessages(['lines' => ['مبلغ قابل پرداخت نمی‌تواند کمتر از مبلغ پرداخت‌شده باشد.']]);
+            }
+
+            $before = $this->snapshot($order, $items->values());
+
+            $images = app(OrderLineImages::class);
+            $images->assertAvailable($lines, $staff);
+
+            $changed = [];
+            $kept = [];
+            foreach ($lines as $index => $line) {
+                if ($line['id'] === null) {
+                    $item = Item::create(['order_id' => $order->id, 'discount' => 0] + $this->itemAttributes($line));
+                    $images->attach($item, $line['image_ids']);
+                    continue;
+                }
+
+                $item = $items[$line['id']];
+                $item->fill($this->itemAttributes($line));
+                if ($item->isDirty(WorkOrderService::LINE_FIELDS)) {
+                    $changed[$index] = ['item' => $item, 'rebuild' => $item->isDirty(WorkOrderService::PLAN_FIELDS)];
+                }
+                $item->save();
+                $kept[] = $item->id;
+            }
+
+            $order->update([
+                'total' => $totals['lines'] + $shipping,
+                'discount_amount' => $discount,
+            ]);
+
+            $rebuilt = app(WorkOrderService::class)->syncLines($order, $changed, $items->except($kept)->values());
+
+            if ($quote = Quote::where('order_id', $order->id)->lockForUpdate()->first()) {
+                app(QuoteService::class)->syncPaymentStatus($quote);
+            }
+
+            $after = $this->snapshot($order, $order->items()->orderBy('id')->get());
+            if ($before !== $after) {
+                $diff = array_filter(array_keys($after), fn ($key) => $before[$key] !== $after[$key]);
+                $diff = array_flip($diff);
+                activity()
+                    ->performedOn($order)
+                    ->causedBy($staff)
+                    ->withProperties([
+                        'old' => array_intersect_key($before, $diff),
+                        'attributes' => array_intersect_key($after, $diff),
+                    ])
+                    ->log('order-lines-updated');
+            }
+
+            return ['order' => $order, 'rebuilt' => $rebuilt];
+        });
+    }
+
+    /** The audit view of an order's money and lines, readable as it is. */
+    private function snapshot(Order $order, \Illuminate\Support\Collection $items): array
+    {
+        return [
+            'lines' => $items->map(fn (Item $i) => "{$i->title} × {$i->quantity} — {$i->price}")->implode(' | '),
+            'shipping_price' => (int) $order->total - (int) $items->sum(fn (Item $i) => $i->price * $i->quantity),
+            'discount_amount' => (int) $order->discount_amount,
+        ];
+    }
+
+    private function itemAttributes(array $line): array
+    {
+        return [
+            'title' => $line['title'],
+            'slug' => $line['slug'],
+            'product_id' => $line['product_id'],
+            'variation_id' => $line['variation_id'],
+            'quantity' => $line['quantity'],
+            'price' => $line['unit_price'],
+            'description' => $line['description'],
+            'dimensions' => $line['dimensions'],
+            'color' => $line['color'],
+            'color_id' => $line['color_id'],
+            'design_id' => $line['design_id'],
+        ];
+    }
+
+    /**
+     * Fills title, slug, product and price from the catalog unless the staff overrode them.
+     *
+     * @param ?Collection<int, Item> $existing the order's lines by id, when editing
+     */
+    private function resolveLines(array $input, ?\Illuminate\Support\Collection $existing = null): array
     {
         $lines = [];
+        $seen = [];
         foreach (array_values($input) as $index => $row) {
-            $variation = !empty($row['variation_id']) ? Variation::with('product.deal')->findOrFail($row['variation_id']) : null;
+            $item = null;
+            $id = $existing && !empty($row['id']) ? (int) $row['id'] : null;
+            if ($id) {
+                $item = $existing->get($id);
+                if (!$item || isset($seen[$id])) {
+                    throw ValidationException::withMessages(["lines.$index.id" => ['این ردیف متعلق به سفارش نیست یا تکرار شده است.']]);
+                }
+                $seen[$id] = true;
+                if (!empty($row['image_ids'])) {
+                    throw ValidationException::withMessages(["lines.$index.image_ids" => ['تصویر فقط به ردیف تازه افزوده می‌شود.']]);
+                }
+            }
+
+            $variationId = !empty($row['variation_id']) ? (int) $row['variation_id'] : null;
+            // A line that keeps its variation keeps its product too, even one named without a variation (from a quote).
+            $sameProduct = $item && (int) $item->variation_id === (int) $variationId;
+            $variation = $variationId ? Variation::with('product.deal')->findOrFail($variationId) : null;
+            $productId = $sameProduct ? $item->product_id : $variation?->product->id;
+
             $designId = !empty($row['design_id']) ? (int) $row['design_id'] : null;
-            app(DesignResolver::class)->assertAllowed($designId, $variation?->product_id, "lines.$index.design_id");
+            // A design already on the line stays valid even if it was deactivated since.
+            if (!($sameProduct && (int) $item->design_id === (int) $designId)) {
+                app(DesignResolver::class)->assertAllowed($designId, $productId, "lines.$index.design_id");
+            }
+
             $lines[] = [
-                'title' => $row['title'] ?? $variation?->product->title,
-                'slug' => $variation?->product->slug ?? 'custom',
-                'product_id' => $variation?->product->id,
-                'variation_id' => $variation?->id,
+                'id' => $id,
+                'title' => $row['title'] ?? $variation?->product->title ?? $item?->title,
+                'slug' => $sameProduct ? $item->slug : ($variation?->product->slug ?? 'custom'),
+                'product_id' => $productId,
+                'variation_id' => $variationId,
                 'quantity' => (int) $row['quantity'],
-                'unit_price' => (int) ($row['unit_price'] ?? $variation->calculatedPrice),
+                'unit_price' => (int) ($row['unit_price'] ?? ($sameProduct ? $item->price : $variation->calculatedPrice)),
                 'description' => $row['description'] ?? null,
                 'dimensions' => $row['dimensions'] ?? null,
                 'color' => $row['color'] ?? null,
-                'color_id' => \App\Support\Orders\LineColour::resolve($row['color_id'] ?? null, $variation?->id),
+                'color_id' => \App\Support\Orders\LineColour::resolve($row['color_id'] ?? null, $variationId),
                 'design_id' => $designId,
                 'image_ids' => array_map('intval', array_values($row['image_ids'] ?? [])),
             ];

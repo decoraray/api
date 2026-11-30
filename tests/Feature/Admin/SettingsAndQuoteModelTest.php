@@ -99,7 +99,7 @@ class SettingsAndQuoteModelTest extends TestCase
         $this->assertSame(9500000, $t['payable']);
         $this->assertSame(0, $t['paid']);
 
-        $order = Order::factory()->create();
+        $order = Order::factory()->create(['total' => 10500000, 'discount_amount' => 1000000]);
         DB::table('payments')->insert(['uuid' => 'u1', 'user_phone' => '0912', 'amount' => 1000000, 'status' => 'paid', 'order_id' => $order->id, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('payments')->insert(['uuid' => 'u2', 'user_phone' => '0912', 'amount' => 700000, 'status' => 'pending', 'order_id' => $order->id, 'created_at' => now(), 'updated_at' => now()]);
         $q->update(['order_id' => $order->id]);

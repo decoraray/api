@@ -5,16 +5,24 @@ namespace App\Services\Production;
 use App\Enums\OrderStatus;
 use App\Enums\ProductionStage;
 use App\Enums\WorkOrderState;
+use App\Models\Item;
 use App\Models\Order;
 use App\Models\User;
 use App\Models\WorkOrder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /** Owns every change to a work order, and keeps the order's production status in step with its work orders. */
 class WorkOrderService
 {
+    /** Line fields a work order copies or builds from; a change to any of them reaches the work order. */
+    public const LINE_FIELDS = ['title', 'quantity', 'dimensions', 'color', 'color_id', 'description', 'product_id', 'variation_id', 'design_id'];
+
+    /** Line fields that decide the parts and materials: changing one rebuilds the plan. */
+    public const PLAN_FIELDS = ['quantity', 'product_id', 'variation_id', 'design_id'];
+
     /**
      * Makes sure every line of the order has a work order. Safe to call repeatedly.
      * Work orders cancelled with the order go back to waiting when the order is reinstated.
@@ -32,7 +40,10 @@ class WorkOrderService
         return DB::transaction(function () use ($order) {
             $existing = WorkOrder::where('order_id', $order->id)->lockForUpdate()->get()->keyBy('item_id');
 
-            foreach ($order->items()->orderBy('id')->get()->values() as $index => $item) {
+            // Numbers are never shared: a new line takes the one after the highest in use.
+            $last = (int) $existing->max(fn (WorkOrder $w) => (int) Str::afterLast($w->number, '-'));
+
+            foreach ($order->items()->orderBy('id')->get() as $item) {
                 $workOrder = $existing->get($item->id);
 
                 if ($workOrder) {
@@ -43,7 +54,7 @@ class WorkOrderService
                 }
 
                 $created = WorkOrder::create([
-                    'number' => 'WO-' . $order->id . '-' . ($index + 1),
+                    'number' => 'WO-' . $order->id . '-' . (++$last),
                     'order_id' => $order->id,
                     'item_id' => $item->id,
                     'title' => $item->title,
@@ -60,6 +71,68 @@ class WorkOrderService
             }
 
             return $order->workOrders()->get();
+        });
+    }
+
+    /**
+     * Keeps work orders in step with edited order lines, all of which must still be waiting. Call inside the edit's
+     * transaction, after added lines are saved and changed ones updated.
+     *
+     * A change to quantity, product, variation or design rebuilds the plan, and is refused on a work order the
+     * workshop customised. Other changes only update the text.
+     *
+     * @param array<int, array{item: Item, rebuild: bool}> $changed keyed by the line's position in the request
+     * @param Collection<int, Item> $removed lines to delete together with their work orders
+     * @return string[] titles of the lines whose plan was rebuilt
+     */
+    public function syncLines(Order $order, array $changed, Collection $removed): array
+    {
+        return DB::transaction(function () use ($order, $changed, $removed) {
+            $materials = app(WorkOrderMaterialService::class);
+            $designs = app(WorkOrderDesignService::class);
+            $rebuilt = [];
+
+            foreach ($changed as $index => ['item' => $item, 'rebuild' => $rebuild]) {
+                $workOrder = WorkOrder::where('item_id', $item->id)->lockForUpdate()->first();
+                if (!$workOrder) {
+                    continue;
+                }
+
+                if ($rebuild && $workOrder->customized) {
+                    throw ValidationException::withMessages(["lines.$index.quantity" => [
+                        "دستور تولید {$workOrder->number} دستی تغییر کرده است. ابتدا کارگاه آن را «ذخیره به‌عنوان طرح» کند، سپس تعداد، تنوع یا طرح را تغییر دهید.",
+                    ]]);
+                }
+
+                $workOrder->update($item->only(['title', 'quantity', 'dimensions', 'color', 'color_id', 'description']));
+
+                if ($rebuild) {
+                    // A line whose product, variation and design stayed keeps the design the workshop last put on it.
+                    $sameDesign = !$item->wasChanged(['product_id', 'variation_id', 'design_id']);
+                    $design = $sameDesign ? $workOrder->design : null;
+                    $materials->release($workOrder);
+                    $designs->rebuild($workOrder, $item, $design);
+                    $rebuilt[] = $item->title;
+                }
+            }
+
+            if (ProductionStage::orderIsProducible($order->status)) {
+                $this->createForOrder($order);
+            }
+
+            foreach ($removed as $item) {
+                if ($workOrder = WorkOrder::where('item_id', $item->id)->lockForUpdate()->first()) {
+                    $materials->release($workOrder);
+                    $workOrder->update(['state' => WorkOrderState::CANCELLED]);
+                }
+
+                // Files go only once the change is committed; the model's deleting hook removes them.
+                $images = $item->images;
+                $item->delete(); // takes the work order with it
+                DB::afterCommit(fn () => $images->each->delete());
+            }
+
+            return $rebuilt;
         });
     }
 

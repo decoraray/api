@@ -15,6 +15,7 @@ class AdminOrderItemResource extends JsonResource
     public function toArray($request)
     {
         return [
+            'id' => $this->id,
             'title' => $this->title,
             'slug' => $this->slug,
             'quantity' => $this->quantity,
@@ -24,6 +25,8 @@ class AdminOrderItemResource extends JsonResource
             'old_price' => $this->when($request->user()?->can('prices.view'), $this->oldPrice),
             'discount' => $this->when($request->user()?->can('prices.view'), $this->discount),
             'color' => $this->color ?? $this->variation?->color?->name,
+            // As stored on the line, without the variation's colour filled in: what an edit sends back.
+            'color_text' => $this->color,
             'color_id' => $this->color_id,
             'colour' => \App\Support\Orders\LineColour::present($this->colour),
             'dimensions' => $this->dimensions,
