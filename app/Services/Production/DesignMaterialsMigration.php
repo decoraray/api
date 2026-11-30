@@ -25,7 +25,8 @@ use Illuminate\Support\Facades\Storage;
  * - Draft settings name sheet items instead of panel materials.
  *
  * Every guess and every unresolved part goes into a CSV report. Re-running is safe: parts that already have a sheet
- * item are left alone.
+ * item are left alone. Kept after migration B dropped the panel tables so that migrating an older database (a restored
+ * backup) still moves its parts first; with no panel tables it does nothing.
  */
 class DesignMaterialsMigration
 {
