@@ -23,6 +23,8 @@ class DesignMaterialsMigrationTest extends CuttingTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Back to the shape migration A ran on; the panel tables are dropped later by migration B.
+        (require database_path('migrations/2026_12_20_000000_drop_panel_materials.php'))->down();
         Storage::fake('local');
         $this->body = (int) DB::table('panel_materials')->where('name', 'بدنه ۱۶ میل')->value('id');
         $this->back = (int) DB::table('panel_materials')->where('name', 'پشت‌بند ۳ میل')->value('id');

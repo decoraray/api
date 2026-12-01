@@ -28,9 +28,10 @@ class ProductDesignMigrationTest extends TestCase
         return require database_path('migrations/2026_12_03_000000_create_product_designs.php');
     }
 
-    /** The later variations migration dropped the column this one creates, so it is undone first. */
+    /** Later migrations dropped columns this one creates or fills, so they are undone first. */
     private function undoLaterMigrations(): void
     {
+        (require database_path('migrations/2026_12_20_000000_drop_panel_materials.php'))->down();
         (require database_path('migrations/2026_12_19_000000_connect_variations_to_designs.php'))->down();
     }
 
