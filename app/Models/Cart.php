@@ -93,6 +93,7 @@ class Cart extends Model
         return $total;
     }
 
+    /** What the deals save against the old prices. Information only: `total()` is already at sale prices. */
     public function discount()
     {
         $old_total = 0;
@@ -105,7 +106,7 @@ class Cart extends Model
 
     public function campaign()
     {
-        return CampaignService::calculate($this->total() - $this->discount());
+        return CampaignService::calculate($this->total());
     }
 
     public function clear()
