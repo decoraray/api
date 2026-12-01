@@ -232,7 +232,9 @@ class Order extends Model
             'status' => OrderStatus::PENDING,
             'total' =>  $cart->total + $shippingPrice,
             'payment_method' => $paymentMethod,
-            'discount_amount' => $cart->discountAmount + $cart->campaignAmount,
+            // Only what comes off on top of the item prices. Items are saved at sale prices, so the cart's deal
+            // saving (`discountAmount`) is already in `total` and must not be taken off again.
+            'discount_amount' => $cart->campaignAmount,
             'discount_id' => $cart->discount_id,
             'address_id' => $address->id,
             'shipping_id' => $shipping->id,
