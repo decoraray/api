@@ -33,6 +33,19 @@ class ProductCrudTest extends TestCase
         $this->assertCount(3, $response->json('data'));
     }
 
+    public function test_index_sorts_by_title_and_date()
+    {
+        foreach (['ب', 'الف', 'پ'] as $title) {
+            Product::factory()->create(['title' => $title]);
+        }
+        $header = $this->superAdminHeader();
+        $titles = fn (string $sort) => array_column($this->getJson("/api/v1/admin/products?sort=$sort", $header)->json('data'), 'title');
+
+        $this->assertSame(['الف', 'ب', 'پ'], $titles('by_title'));
+        $this->assertSame(['پ', 'الف', 'ب'], $titles('newest'));
+        $this->assertSame(['ب', 'الف', 'پ'], $titles('oldest'));
+    }
+
     public function test_show_returns_single_product()
     {
         $product = Product::factory()->create();
