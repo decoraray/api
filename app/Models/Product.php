@@ -314,9 +314,10 @@ class Product extends Model
         $query->orderBy('id', 'asc');
     }
 
+    // Alphabetical (A→Z); id breaks ties so pages don't shuffle.
     public function scopeByTitle($query)
     {
-        $query->orderBy('title', 'desc');
+        $query->orderBy('title', 'asc')->orderBy('id', 'asc');
     }
 
     // relatedProducts
