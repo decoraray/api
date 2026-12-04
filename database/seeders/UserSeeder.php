@@ -31,6 +31,7 @@ class UserSeeder extends Seeder
         'Sales' => ['sales@decoraray.test', '09000000003', 'فروش'],
         'Technic' => ['technic@decoraray.test', '09000000004', 'فنی'],
         'Catalog' => ['catalog@decoraray.test', '09000000008', 'مدیر محصولات'],
+        'Designer' => ['designer@decoraray.test', '09000000009', 'طراح'],
         'Warehouse' => ['warehouse@decoraray.test', '09000000005', 'انبار'],
         'Purchasing' => ['purchasing@decoraray.test', '09000000006', 'خرید'],
         'Accounting' => ['accounting@decoraray.test', '09000000007', 'حسابداری'],
