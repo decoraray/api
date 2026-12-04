@@ -219,6 +219,13 @@ Route::prefix('v1')
                         Route::get('costing/settings', 'OrderCostController@settings');
                     });
 
+                    // expenses.manage
+                    Route::middleware('permission:expenses.manage')->group(function () {
+                        Route::post('expenses', 'ExpenseController@store');
+                        Route::put('expenses/{expense}', 'ExpenseController@update');
+                        Route::delete('expenses/{expense}', 'ExpenseController@destroy');
+                    });
+
                     // costs.manage
                     Route::middleware('permission:costs.manage')->group(function () {
                         Route::post('orders/{order:uuid}/costs', 'OrderCostController@store');
@@ -230,6 +237,8 @@ Route::prefix('v1')
                     // finance.view
                     Route::middleware('permission:finance.view')->group(function () {
                         Route::get('reports/delivered-orders', 'OrderReportController@delivered');
+                        Route::get('expenses', 'ExpenseController@index');
+                        Route::get('expenses/export', 'ExpenseController@export');
                     });
 
                     // dashboard.view
@@ -379,6 +388,8 @@ Route::prefix('v1')
 
                     // inventory.view
                     Route::middleware('permission:inventory.view')->group(function () {
+                        Route::get('finished-goods', 'FinishedGoodsController@index');
+                        Route::get('variations/{variation}/stock-movements', 'FinishedGoodsController@movements');
                         Route::get('stock-items', 'StockItemController@index');
                         Route::get('stock-items/{stockItem}', 'StockItemController@show');
                         Route::get('stock-items/{stockItem}/movements', 'StockItemController@movements');
@@ -386,6 +397,7 @@ Route::prefix('v1')
 
                     // inventory.manage
                     Route::middleware('permission:inventory.manage')->group(function () {
+                        Route::post('variations/{variation}/stock-movements', 'FinishedGoodsController@record');
                         Route::post('stock-items', 'StockItemController@store');
                         Route::put('stock-items/{stockItem}', 'StockItemController@update');
                         Route::post('stock-items/{stockItem}/movements', 'StockItemController@storeMovement');

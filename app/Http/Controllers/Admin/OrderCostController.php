@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\CostAdderGroup;
 use App\Enums\OrderCostCategory;
 use App\Http\Controllers\Controller;
+use App\Models\Expense;
 use App\Models\Order;
 use App\Models\OrderCost;
 use App\Services\Costing\OrderCostService;
@@ -111,6 +112,7 @@ class OrderCostController extends Controller
         $channel = $data['channel'] ?? null;
 
         ['orders' => $orders, 'summaries' => $summaries, 'totals' => $totals] = $report->data($from, $to, $channel);
+        $totals = $this->withExpenses($request, $totals, $from, $to, $channel);
 
         $rows = match ($groupBy) {
             'order' => $orders->map(fn (Order $o) => $report->orderRow($o, $summaries[$o->id]))->values(),
@@ -144,6 +146,24 @@ class OrderCostController extends Controller
         }
 
         return response()->json($base + ['rows' => $rows->all()]);
+    }
+
+    /**
+     * For finance.view users, the period's expenses and net profit (profit minus expenses). Expenses are never split
+     * by channel, so a channel filter leaves them whole, and `expenses_unfiltered` says so.
+     */
+    private function withExpenses(Request $request, array $totals, string $from, string $to, ?string $channel): array
+    {
+        if (!$request->user()?->can('finance.view')) {
+            return $totals;
+        }
+        $expenses = (int) Expense::whereBetween('spent_on', [$from, $to])->sum('amount');
+
+        return $totals + [
+            'expenses' => $expenses,
+            'net_profit' => $totals['profit'] - $expenses,
+            'expenses_unfiltered' => $channel !== null,
+        ];
     }
 
     private function validated(Request $request, Order $order): array
