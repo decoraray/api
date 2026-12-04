@@ -36,11 +36,13 @@ class VariationEstimate
     /**
      * Estimates for many variations with a fixed number of queries.
      *
-     * `$forced` builds every variation from that design instead of resolving each one's own.
+     * `$forced` builds every variation from that design instead of resolving each one's own. `$shared` is the
+     * stock sheets, adder unit costs and price settings already read by `shared()`, so a caller costing many designs
+     * reads them once.
      *
      * @return array<int, array> keyed by variation id
      */
-    public function forVariations(EloquentCollection $variations, ?ProductDesign $forced = null): array
+    public function forVariations(EloquentCollection $variations, ?ProductDesign $forced = null, ?array $shared = null): array
     {
         $variations->loadMissing(['material', 'design', 'color:id,name']);
         $defaults = $forced ? collect() : ProductDesign::whereIn('product_id', $variations->pluck('product_id')->unique()->all())
@@ -55,12 +57,9 @@ class VariationEstimate
                 $designs->push($design);
             }
         }
-        $designs->load(['parts', 'bomLines', 'adders']);
+        $designs->loadMissing(['parts', 'bomLines', 'adders']);
 
-        $sheets = StockItem::with('defaultEdgeBand')->get()->keyBy('id');
-        $unitCosts = CostAdder::pluck('unit_cost', 'id');
-        $multiplier = $this->pricing->multiplier();
-        $rounding = $this->pricing->rounding();
+        ['sheets' => $sheets, 'unitCosts' => $unitCosts, 'multiplier' => $multiplier, 'rounding' => $rounding] = $shared ?? $this->shared();
 
         $out = [];
         foreach ($variations as $variation) {
@@ -95,6 +94,47 @@ class VariationEstimate
         }
 
         return $out;
+    }
+
+    /**
+     * The variations built from each of the designs (see ProductDesign::builtVariations), costed from that design in
+     * their own material, with a fixed number of queries however many designs there are. Each row is the variation
+     * ({id, size, color}) beside its estimate, as the design page lists them.
+     *
+     * @return array<int, array<int, array>> design id => rows in variation order
+     */
+    public function forDesigns(EloquentCollection $designs): array
+    {
+        if ($designs->isEmpty()) {
+            return [];
+        }
+        $designs->loadMissing(['parts', 'bomLines', 'adders']);
+        $variations = Variation::whereIn('product_id', $designs->pluck('product_id')->unique()->all())
+            ->with(['material', 'design', 'color:id,name'])->orderBy('id')->get();
+        $shared = $this->shared();
+
+        $out = [];
+        foreach ($designs as $design) {
+            $built = $variations->filter(fn (Variation $v) => (int) $v->product_id === (int) $design->product_id
+                && ($v->design_id !== null ? (int) $v->design_id === (int) $design->id : (bool) $design->is_default))->values();
+            $estimates = $this->forVariations(new EloquentCollection($built->all()), $design, $shared);
+            $out[$design->id] = $built->map(fn (Variation $v) => [
+                'variation' => ['id' => $v->id, 'size' => $v->size, 'color' => $v->color?->name],
+            ] + array_diff_key($estimates[$v->id], array_flip(['variation_id', 'design'])))->all();
+        }
+
+        return $out;
+    }
+
+    /** What every estimate reads: all stock sheets, adder unit costs and the price settings. */
+    private function shared(): array
+    {
+        return [
+            'sheets' => StockItem::with('defaultEdgeBand')->get()->keyBy('id'),
+            'unitCosts' => CostAdder::pluck('unit_cost', 'id'),
+            'multiplier' => $this->pricing->multiplier(),
+            'rounding' => $this->pricing->rounding(),
+        ];
     }
 
     /**

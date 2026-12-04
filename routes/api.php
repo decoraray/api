@@ -214,6 +214,7 @@ Route::prefix('v1')
                         Route::get('reports/order-profit', 'OrderCostController@report');
                         Route::get('reports/suggested-prices', 'SuggestedPriceController@index');
                         Route::get('variations/{variation}/cost', 'VariationCostController@show');
+                        Route::get('designs/{design}/variation-prices', 'DesignPricingController@show');
                         Route::get('products/{product}/variation-costs', 'VariationCostController@product');
                         Route::get('costing/settings', 'OrderCostController@settings');
                     });
@@ -248,6 +249,8 @@ Route::prefix('v1')
                     // catalog.edit + costs.view
                     Route::middleware(['permission:catalog.edit', 'permission:costs.view'])->group(function () {
                         Route::post('variations/{variation}/apply-suggested-price', 'VariationCostController@apply');
+                        // approve = true also needs designs.approve, checked in the controller
+                        Route::post('designs/{design}/apply-suggested-prices', 'DesignPricingController@apply');
                     });
 
                     // catalog.view + prices.view (must precede products/{product} in the route list)
