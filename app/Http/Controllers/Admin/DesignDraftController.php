@@ -8,6 +8,7 @@ use App\Models\CostAdder;
 use App\Models\Item;
 use App\Models\ProductDesign;
 use App\Models\StockItem;
+use App\Services\Costing\VariationEstimate;
 use App\Services\Production\Drafts\DraftBulkActions;
 use App\Services\Production\Drafts\DraftDesignService;
 use App\Services\Production\Drafts\DraftEditedException;
@@ -15,6 +16,7 @@ use App\Services\Production\Drafts\DraftException;
 use App\Services\Production\Drafts\DraftSettings;
 use App\Services\Production\Drafts\TemplateRegistry;
 use App\Support\Production\Present;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -29,7 +31,7 @@ class DesignDraftController extends Controller
     ) {
     }
 
-    /** Unapproved generated designs across products; the most ordered products first. No cost. */
+    /** Unapproved generated designs across products; the most ordered products first. Prices and costs only for costs.view. */
     public function review(Request $request)
     {
         $filters = $request->validate([
@@ -68,21 +70,47 @@ class DesignDraftController extends Controller
             return response()->json(['ids' => $ids, 'total' => $total]);
         }
 
-        $page = $query
+        $paged = $query
             ->with(['product:id,title,dimensions', 'approver:id,name'])
             ->withCount(['parts', 'bomLines'])
             ->orderByDesc(Item::selectRaw('count(*)')->whereColumn('items.product_id', 'product_designs.product_id'))
             ->orderBy('product_id')->orderBy('id')
-            ->paginate($filters['per_page'] ?? 25)
-            ->through(fn (ProductDesign $d) => Present::design($d) + [
-                'product' => ['id' => $d->product->id, 'title' => $d->product->title, 'dimensions' => $d->product->dimensions],
-            ]);
+            ->paginate($filters['per_page'] ?? 25);
+
+        // Prices and costs only for costs.view; without it the key is absent, not null.
+        $user = $request->user();
+        $estimates = $user?->can('costs.view') ? app(VariationEstimate::class)->forDesigns(new EloquentCollection($paged->items())) : null;
+        $showPrice = (bool) $user?->can('prices.view');
+
+        $page = $paged->through(fn (ProductDesign $d) => Present::design($d) + [
+            'product' => ['id' => $d->product->id, 'title' => $d->product->title, 'dimensions' => $d->product->dimensions],
+        ] + ($estimates === null ? [] : ['prices' => self::prices($estimates[$d->id] ?? [], $showPrice)]));
 
         // Categories that have drafts waiting, for the filter.
         $categories = Category::whereHas('products.designs', fn ($q) => $q->whereNotNull('draft_template')->whereNull('approved_at'))
             ->orderBy('name')->get(['id', 'name'])->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->all();
 
         return response()->json($page->toArray() + ['categories' => $categories]);
+    }
+
+    /**
+     * A draft's variations against their suggested prices: {variations: [{variation_id, size, material, suggested_price,
+     * price?, below?}], incomplete}. The site price and the below-suggestion mark are left out without prices.view.
+     */
+    private static function prices(array $rows, bool $showPrice): array
+    {
+        return [
+            'variations' => array_map(fn (array $row) => [
+                'variation_id' => $row['variation']['id'],
+                'size' => $row['variation']['size'],
+                'material' => $row['material']['name'] ?? null,
+                'suggested_price' => $row['suggested_price'],
+            ] + ($showPrice ? [
+                'price' => $row['price'],
+                'below' => $row['price'] !== null && $row['suggested_price'] !== null && $row['price'] < $row['suggested_price'],
+            ] : []), $rows),
+            'incomplete' => (bool) array_filter($rows, fn (array $row) => $row['incomplete']),
+        ];
     }
 
     /** One action on many drafts. approve needs designs.approve; the others bom.manage. */

@@ -11,7 +11,7 @@ use App\Models\ProductPart;
 use App\Services\Production\CalculatedLines;
 use App\Services\Production\DesignEstimate;
 use App\Services\Costing\SuggestedPrice;
-use App\Services\Costing\VariationEstimate;
+use App\Services\Costing\DesignPricing;
 use App\Support\Production\Present;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -214,11 +214,7 @@ class DesignController extends Controller
                 'missing' => $costs['missing'],
             ];
             // What each variation built from the saved design costs in its own material, against what it sells for.
-            $built = $design->builtVariations()->with('color:id,name')->get();
-            $estimates = app(VariationEstimate::class)->forVariations($built, $design);
-            $body['costs']['variations'] = $built->map(fn ($v) => [
-                'variation' => ['id' => $v->id, 'size' => $v->size, 'color' => $v->color?->name],
-            ] + array_diff_key($estimates[$v->id], array_flip(['variation_id', 'design'])))->values();
+            $body['costs']['variations'] = app(DesignPricing::class)->rows($design);
         }
 
         return response()->json($body);
