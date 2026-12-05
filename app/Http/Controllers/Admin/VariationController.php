@@ -54,24 +54,33 @@ class VariationController extends Controller
             }
         }
 
-        // Without prices.edit the prices must stay as they are: a new variation or a changed price is refused
-        // before anything is deleted.
-        if (!$request->user()?->can('prices.edit')) {
+        // Saving replaces the variations. Without prices.edit the prices must stay as they are, and without
+        // products.delete no variation may be left out; either is refused before anything is deleted.
+        $canPrice = (bool) $request->user()?->can('prices.edit');
+        $canDelete = (bool) $request->user()?->can('products.delete');
+        if (!$canPrice || !$canDelete) {
             $old = $product->variations()->with('colors')->get();
             $oldById = $old->keyBy('id');
             $oldByKey = [];
             foreach ($old as $o) {
                 $oldByKey[$this->variationKey($o->size, $o->colors->pluck('name')->all(), $o->material_id)] ??= $o;
             }
+            $kept = [];
             foreach ($variations as $variation) {
                 $size = !empty($variation['size']) && trim($variation['size']) !== '' ? trim($variation['size']) : null;
                 $materialId = !empty($variation['material_id']) ? $variation['material_id'] : null;
                 $match = $oldById[$variation['id'] ?? 0]
                     ?? $oldByKey[$this->variationKey($size, $variation['colors'], $materialId)]
                     ?? null;
-                if (!$match || (int) $variation['price'] !== (int) $match->price) {
-                    $this->denyPriceChange();
+                if ($match) {
+                    $kept[$match->id] = true;
                 }
+                if (!$canPrice && (!$match || (int) $variation['price'] !== (int) $match->price)) {
+                    $this->denyChange();
+                }
+            }
+            if (!$canDelete && count($kept) < $old->count()) {
+                $this->denyChange();
             }
         }
 
@@ -149,7 +158,7 @@ class VariationController extends Controller
     {
         // A new variation always sets a price.
         if (!$request->user()?->can('prices.edit')) {
-            $this->denyPriceChange();
+            $this->denyChange();
         }
 
         // Normalize material_id and size - convert empty strings to null
@@ -207,7 +216,7 @@ class VariationController extends Controller
     {
         if ($request->exists('price') && (int) $request->input('price') !== (int) $variation->price
             && !$request->user()?->can('prices.edit')) {
-            $this->denyPriceChange();
+            $this->denyChange();
         }
 
         // Normalize material_id and size - convert empty strings to null
@@ -315,7 +324,7 @@ class VariationController extends Controller
         return $variation;
     }
 
-    private function denyPriceChange(): never
+    private function denyChange(): never
     {
         abort(403, 'This action is unauthorized.');
     }

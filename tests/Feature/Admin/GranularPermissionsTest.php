@@ -115,6 +115,27 @@ class GranularPermissionsTest extends TestCase
         $this->assertSame(2, Variation::where('product_id', $product->id)->count());
     }
 
+    public function test_the_product_form_cannot_drop_a_variation_without_products_delete()
+    {
+        $product = Product::factory()->create();
+        $keep = Variation::factory()->create(['product_id' => $product->id, 'price' => 2_000_000, 'size' => '120']);
+        $drop = Variation::factory()->create(['product_id' => $product->id, 'price' => 3_000_000, 'size' => '90']);
+        $both = [
+            ['id' => $keep->id, 'colors' => ['قرمز'], 'size' => '120', 'price' => 2_000_000],
+            ['id' => $drop->id, 'colors' => ['قرمز'], 'size' => '90', 'price' => 3_000_000],
+        ];
+        $url = "/api/v1/admin/products/{$product->id}/variations";
+        $editor = $this->with('catalog.view', 'products.edit', 'prices.edit');
+
+        $this->postJson($url, [$both[0]], $editor)->assertForbidden();
+        $this->assertSame(2, Variation::where('product_id', $product->id)->count());
+
+        // Saving all of them again is fine, and so is dropping one with products.delete.
+        $this->postJson($url, $both, $editor)->assertSuccessful();
+        $this->postJson($url, [$both[0]], $this->with('products.edit', 'prices.edit', 'products.delete'))->assertSuccessful();
+        $this->assertSame(1, Variation::where('product_id', $product->id)->count());
+    }
+
     // --- orders ------------------------------------------------------------------
 
     public function test_creating_an_order_does_not_include_editing_one()
