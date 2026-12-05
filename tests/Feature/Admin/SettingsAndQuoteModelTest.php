@@ -118,7 +118,7 @@ class SettingsAndQuoteModelTest extends TestCase
 
     public function test_migration_defaults_and_permissions()
     {
-        $this->assertTrue(Role::findByName('Sales')->hasPermissionTo('quotes.manage'));
+        $this->assertTrue(Role::findByName('Sales')->hasPermissionTo('quotes.edit'));
         $this->assertTrue(Role::findByName('Sales')->hasPermissionTo('payments.record'));
         $this->assertTrue(Role::findByName('Sales')->hasPermissionTo('orders.view'));
         $this->assertFalse(Role::findByName('Sales')->hasPermissionTo('settings.manage'));

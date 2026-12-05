@@ -65,12 +65,13 @@ class VariationCostApiTest extends VariationTestCase
     public function test_costs_need_costs_view()
     {
         [, $plain] = $this->shared();
-        $sales = $this->withPermissions('prices.view', 'catalog.view', 'catalog.edit');
+        $sales = $this->withPermissions('prices.view', 'catalog.view', 'designs.push-prices');
 
         $this->getJson("/api/v1/admin/variations/{$plain->id}/cost", $sales)->assertStatus(403);
         $this->getJson("/api/v1/admin/products/{$plain->product_id}/variation-costs", $sales)->assertStatus(403);
         $this->postJson("/api/v1/admin/variations/{$plain->id}/apply-suggested-price", [], $sales)->assertStatus(403);
         $this->postJson("/api/v1/admin/variations/{$plain->id}/apply-suggested-price", [], $this->withPermissions('costs.view'))->assertStatus(403);
+        $this->postJson("/api/v1/admin/variations/{$plain->id}/apply-suggested-price", [], $this->withPermissions('prices.edit', 'costs.view'))->assertStatus(403);
         $this->assertEquals(7_000_000, $plain->fresh()->price);
     }
 

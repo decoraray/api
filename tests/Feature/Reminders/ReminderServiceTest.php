@@ -138,7 +138,7 @@ class ReminderServiceTest extends TestCase
         $this->assertSame([], array_keys(app(ReminderService::class)->for($tech)));
 
         $sales = $this->staff();
-        $sales->givePermissionTo('quotes.manage');
+        $sales->givePermissionTo('quotes.view');
         $this->assertSame(['follow_ups', 'idle_leads', 'open_quotes'], array_keys(app(ReminderService::class)->for($sales)));
     }
 }

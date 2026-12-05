@@ -35,6 +35,7 @@ class AuditLogController extends Controller
         'order_cost' => \App\Models\OrderCost::class,
         'payment' => \App\Models\Payment::class,
         'user' => User::class,
+        'role' => \Spatie\Permission\Models\Role::class,
     ];
 
     public function index(Request $request)

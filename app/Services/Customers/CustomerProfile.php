@@ -63,7 +63,7 @@ class CustomerProfile
             ])->values();
         }
 
-        if ($viewer->can('quotes.manage')) {
+        if ($viewer->can('quotes.view')) {
             $out['quotes'] = $quotes->map(function ($q) use ($canPrices, $canWholesale) {
                 $row = ['id' => $q->id, 'number' => $q->number, 'status' => $q->status, 'price_tier' => $q->price_tier ?? 'retail', 'created_at' => $q->created_at];
                 if ($canPrices && ($q->price_tier !== 'wholesale' || $canWholesale)) {

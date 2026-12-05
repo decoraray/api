@@ -28,7 +28,7 @@ class CatalogRoleTest extends TestCase
 
         $this->assertTrue($user->isStaff());
         $this->assertEqualsCanonicalizing(
-            ['catalog.view', 'catalog.edit', 'prices.view', 'prices.wholesale', 'blog.manage'],
+            ['catalog.view', 'products.edit', 'products.delete', 'prices.edit', 'categories.manage', 'discounts.manage', 'prices.view', 'prices.wholesale', 'blog.manage'],
             $user->getAllPermissions()->pluck('name')->all()
         );
     }

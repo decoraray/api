@@ -129,8 +129,8 @@ Route::prefix('v1')
                 ->namespace('Admin')
                 ->group(function () {
 
-                    // quotes.manage or settings.manage (read), settings.manage (write)
-                    Route::get('settings', 'SettingsController@show')->middleware('permission:quotes.manage|settings.manage');
+                    // quotes.view or settings.manage (read), settings.manage (write)
+                    Route::get('settings', 'SettingsController@show')->middleware('permission:quotes.view|settings.manage');
                     Route::put('settings', 'SettingsController@update')->middleware('permission:settings.manage');
 
                     // campaigns.manage (static routes before campaigns/{campaign})
@@ -160,14 +160,18 @@ Route::prefix('v1')
                     });
                     Route::get('instagram/rules', 'InstagramRuleController@index')->middleware('permission:leads.manage|settings.manage');
 
-                    // leads.manage or quotes.manage (sections filtered per permission)
-                    Route::get('reminders', 'ReminderController@index')->middleware('permission:leads.manage|quotes.manage');
+                    // leads.manage or quotes.view (sections filtered per permission)
+                    Route::get('reminders', 'ReminderController@index')->middleware('permission:leads.manage|quotes.view');
 
-                    // quotes.manage
-                    Route::middleware('permission:quotes.manage')->group(function () {
+                    // quotes.view
+                    Route::middleware('permission:quotes.view')->group(function () {
                         Route::get('quotes', 'QuoteController@index');
-                        Route::post('quotes', 'QuoteController@store');
                         Route::get('quotes/{quote}', 'QuoteController@show');
+                    });
+
+                    // quotes.edit (a discount also needs quotes.discount, checked in the controller)
+                    Route::middleware('permission:quotes.edit')->group(function () {
+                        Route::post('quotes', 'QuoteController@store');
                         Route::put('quotes/{quote}', 'QuoteController@update');
                         Route::post('quotes/{quote}/cancel', 'QuoteController@cancel');
                         Route::post('quotes/{quote}/sent', 'QuoteController@sent');
@@ -248,15 +252,15 @@ Route::prefix('v1')
                     });
 
                     // designs: anyone who builds, sells or quotes may list and preview them (must precede products/{product})
-                    Route::middleware('permission:production.view|bom.manage|orders.create|quotes.manage')->group(function () {
+                    Route::middleware('permission:production.view|bom.manage|orders.create|quotes.view')->group(function () {
                         Route::get('products/one-off', 'DesignController@oneOffProducts');
                         Route::get('products/{product}/designs', 'DesignController@index');
                         Route::get('designs/{design}/sheet', 'DesignController@sheet');
                         Route::get('designs/{design}/sheet/image', 'DesignController@sheetImage');
                     });
 
-                    // catalog.edit + costs.view
-                    Route::middleware(['permission:catalog.edit', 'permission:costs.view'])->group(function () {
+                    // designs.push-prices + costs.view
+                    Route::middleware(['permission:designs.push-prices', 'permission:costs.view'])->group(function () {
                         Route::post('variations/{variation}/apply-suggested-price', 'VariationCostController@apply');
                         // approve = true also needs designs.approve, checked in the controller
                         Route::post('designs/{design}/apply-suggested-prices', 'DesignPricingController@apply');
@@ -286,34 +290,33 @@ Route::prefix('v1')
                         Route::get('materials/{material}', 'MaterialController@show');
                     });
 
-                    // catalog.edit
-                    Route::middleware('permission:catalog.edit')->group(function () {
+                    // products.edit (a variation's price also needs prices.edit, checked in the controller)
+                    Route::middleware('permission:products.edit')->group(function () {
                         Route::get('/update-serch-title', 'ProductController@updateSearchTitle');
                         Route::post('products', 'ProductController@store');
                         Route::put('products/{product}', 'ProductController@update');
                         Route::patch('products/{product}', 'ProductController@update');
-                        Route::delete('products/{product}', 'ProductController@destroy');
                         Route::post('image', 'ImageController@imageStore'); // admin image upload
                         Route::delete('image', 'ImageController@imageDelete'); // admin image delete
                         Route::post('images/reorder', 'ImageController@reorderImages'); // admin image reorder
                         Route::post('variations', 'VariationController@store');
                         Route::put('variations/{variation}', 'VariationController@update');
                         Route::patch('variations/{variation}', 'VariationController@update');
-                        Route::delete('variations/{variation}', 'VariationController@destroy');
                         Route::post('products/{product}/variations', 'VariationController@arrayStore');
+                    });
+
+                    // products.delete
+                    Route::middleware('permission:products.delete')->group(function () {
+                        Route::delete('products/{product}', 'ProductController@destroy');
+                        Route::delete('variations/{variation}', 'VariationController@destroy');
+                    });
+
+                    // categories.manage: categories, colours and materials
+                    Route::middleware('permission:categories.manage')->group(function () {
                         Route::post('categories', 'CategoryController@store');
                         Route::put('categories/{category}', 'CategoryController@update');
                         Route::patch('categories/{category}', 'CategoryController@update');
                         Route::delete('categories/{category}', 'CategoryController@destroy');
-                        Route::post('discount', 'DiscountController@store');
-                        Route::put('discount/{discount}', 'DiscountController@update');
-                        Route::patch('discount/{discount}', 'DiscountController@update');
-                        Route::delete('discount/{discount}', 'DiscountController@destroy');
-                        Route::post('deals', 'DealController@store');
-                        Route::put('deals/{deal}', 'DealController@update');
-                        Route::patch('deals/{deal}', 'DealController@update');
-                        Route::delete('deals/{deal}', 'DealController@destroy');
-                        Route::post('deals/{deal}/add', 'DealController@addDeal');
                         Route::post('colors', 'ColorController@store');
                         Route::put('colors/{color}', 'ColorController@update');
                         Route::patch('colors/{color}', 'ColorController@update');
@@ -323,6 +326,19 @@ Route::prefix('v1')
                         Route::put('materials/{material}', 'MaterialController@update');
                         Route::patch('materials/{material}', 'MaterialController@update');
                         Route::delete('materials/{material}', 'MaterialController@destroy');
+                    });
+
+                    // discounts.manage: discounts and deals
+                    Route::middleware('permission:discounts.manage')->group(function () {
+                        Route::post('discount', 'DiscountController@store');
+                        Route::put('discount/{discount}', 'DiscountController@update');
+                        Route::patch('discount/{discount}', 'DiscountController@update');
+                        Route::delete('discount/{discount}', 'DiscountController@destroy');
+                        Route::post('deals', 'DealController@store');
+                        Route::put('deals/{deal}', 'DealController@update');
+                        Route::patch('deals/{deal}', 'DealController@update');
+                        Route::delete('deals/{deal}', 'DealController@destroy');
+                        Route::post('deals/{deal}/add', 'DealController@addDeal');
                     });
 
                     // orders.view
@@ -335,15 +351,19 @@ Route::prefix('v1')
                     // orders.create
                     Route::middleware('permission:orders.create')->group(function () {
                         Route::post('orders', 'OrderController@store');
-                        Route::put('orders/{order:uuid}/details', 'OrderController@updateDetails');
-                        Route::put('orders/{order:uuid}/lines', 'OrderController@updateLines');
                         // uploaded first, attached to a line when the order is saved
                         Route::post('order-line-images', 'OrderLineImageController@store');
                         Route::get('orders-customer', 'OrderController@customerLookup');
                         Route::get('orders-options', 'OrderController@options');
                     });
 
-                    // orders.update-status
+                    // orders.edit: change an existing order's details and lines
+                    Route::middleware('permission:orders.edit')->group(function () {
+                        Route::put('orders/{order:uuid}/details', 'OrderController@updateDetails');
+                        Route::put('orders/{order:uuid}/lines', 'OrderController@updateLines');
+                    });
+
+                    // orders.update-status (CANCELED and RETURNED also need orders.cancel, checked in the controller)
                     Route::middleware('permission:orders.update-status')->group(function () {
                         Route::patch('/orders/{order:uuid}', 'OrderController@update');
                     });
@@ -537,6 +557,12 @@ Route::prefix('v1')
                         Route::post('staff', 'StaffController@store');
                         Route::patch('staff/{user}', 'StaffController@update');
                         Route::delete('staff/{user}/access', 'StaffController@removeAccess');
+                    });
+
+                    // roles.manage: the roles-and-permissions matrix
+                    Route::middleware('permission:roles.manage')->group(function () {
+                        Route::get('roles/permissions', 'RolePermissionController@index');
+                        Route::put('roles/{role}/permissions', 'RolePermissionController@update');
                     });
 
                     // audit.view

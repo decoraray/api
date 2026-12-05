@@ -31,13 +31,13 @@ class DesignerRoleTest extends VariationTestCase
         });
     }
 
-    public function test_designer_has_exactly_its_five_grants_and_is_staff()
+    public function test_designer_has_exactly_its_grants_and_is_staff()
     {
         $user = $this->designer();
 
         $this->assertTrue($user->isStaff());
         $this->assertEqualsCanonicalizing(
-            ['catalog.view', 'catalog.edit', 'prices.view', 'bom.manage', 'inventory.view'],
+            ['catalog.view', 'products.edit', 'products.delete', 'prices.edit', 'categories.manage', 'discounts.manage', 'prices.view', 'bom.manage', 'inventory.view'],
             $user->getAllPermissions()->pluck('name')->all(),
         );
         $this->assertFalse($user->can('costs.view'));

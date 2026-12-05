@@ -46,7 +46,7 @@ class AdminRemindersTest extends TestCase
 
     public function test_salesperson_with_both_permissions_gets_all_sections()
     {
-        $u = $this->user('Sales', ['quotes.manage']);
+        $u = $this->user('Sales', ['quotes.view']);
         $q = $this->seedItems($u);
 
         $r = $this->getJson(self::URL, $this->h($u))->assertOk();
@@ -63,7 +63,7 @@ class AdminRemindersTest extends TestCase
 
     public function test_no_amounts_in_open_quotes()
     {
-        $u = $this->user('Sales', ['quotes.manage']);
+        $u = $this->user('Sales', ['quotes.view']);
         $this->seedItems($u);
 
         $item = $this->getJson(self::URL, $this->h($u))->json('open_quotes.items.0');
@@ -76,7 +76,7 @@ class AdminRemindersTest extends TestCase
     public function test_leads_only_user_gets_no_quote_section()
     {
         $u = $this->user('Technic', ['leads.manage']);
-        $this->assertFalse($u->can('quotes.manage'));
+        $this->assertFalse($u->can('quotes.view'));
         $this->seedItems($u);
 
         $r = $this->getJson(self::URL, $this->h($u))->assertOk();
@@ -86,8 +86,8 @@ class AdminRemindersTest extends TestCase
 
     public function test_only_own_items()
     {
-        $u = $this->user('Sales', ['quotes.manage']);
-        $this->seedItems($this->user('Sales', ['quotes.manage']));
+        $u = $this->user('Sales', ['quotes.view']);
+        $this->seedItems($this->user('Sales', ['quotes.view']));
 
         $this->getJson(self::URL, $this->h($u))->assertOk()->assertJson(['total' => 0]);
     }
