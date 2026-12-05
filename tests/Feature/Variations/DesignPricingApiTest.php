@@ -148,7 +148,7 @@ class DesignPricingApiTest extends VariationTestCase
     public function test_approving_needs_designs_approve_but_pricing_does_not()
     {
         [$design, $plain] = $this->shared();
-        $editor = $this->withPermissions('catalog.edit', 'costs.view');
+        $editor = $this->withPermissions('designs.push-prices', 'costs.view');
         $url = "/api/v1/admin/designs/{$design->id}/apply-suggested-prices";
 
         $this->postJson($url, ['variation_ids' => [$plain->id], 'approve' => true], $editor)->assertStatus(403);
@@ -160,7 +160,7 @@ class DesignPricingApiTest extends VariationTestCase
         $this->assertFalse($design->fresh()->isApproved());
     }
 
-    public function test_pricing_is_refused_without_catalog_edit_and_costs_view()
+    public function test_pricing_is_refused_without_push_prices_and_costs_view()
     {
         [$design, $plain] = $this->shared();
         $url = "/api/v1/admin/designs/{$design->id}/apply-suggested-prices";
@@ -168,7 +168,9 @@ class DesignPricingApiTest extends VariationTestCase
 
         $this->postJson($url, $body, $this->header('Sales'))->assertStatus(403);
         $this->postJson($url, $body, $this->withPermissions('designs.approve', 'costs.view'))->assertStatus(403);
-        $this->postJson($url, $body, $this->withPermissions('designs.approve', 'catalog.edit'))->assertStatus(403);
+        $this->postJson($url, $body, $this->withPermissions('designs.approve', 'designs.push-prices'))->assertStatus(403);
+        // Being allowed to edit prices is not enough to push suggested ones.
+        $this->postJson($url, $body, $this->withPermissions('prices.edit', 'products.edit', 'costs.view'))->assertStatus(403);
         $this->assertEquals(7_000_000, $plain->fresh()->price);
     }
 

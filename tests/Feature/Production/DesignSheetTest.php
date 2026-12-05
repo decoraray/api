@@ -75,7 +75,7 @@ class DesignSheetTest extends CuttingTestCase
         $this->getJson("$url?quantity=0", $this->header('Technic'))->assertStatus(422);
         $this->getJson("$url?quantity=1001", $this->header('Technic'))->assertStatus(422);
 
-        foreach (['orders.create', 'quotes.manage', 'production.view', 'bom.manage'] as $permission) {
+        foreach (['orders.create', 'quotes.view', 'production.view', 'bom.manage'] as $permission) {
             $user = User::factory()->create();
             $user->givePermissionTo($permission);
             $this->getJson($url, $this->header($user))->assertStatus(200);

@@ -96,7 +96,7 @@ class VariationDesignApiTest extends VariationTestCase
         $this->assertNull($material->fresh()->body_sheet_item_id);
 
         $editor = User::factory()->create();
-        $editor->givePermissionTo(['catalog.edit', 'catalog.view']);
+        $editor->givePermissionTo(['products.edit', 'categories.manage', 'catalog.view']);
         $this->putJson($url, ['body_sheet_item_id' => $gloss->id, 'front_sheet_item_id' => null], $this->header($editor))->assertStatus(403);
         // The ordinary material form cannot set sheets.
         $this->putJson("/api/v1/admin/materials/{$material->id}", ['name' => 'هایگلاس', 'body_sheet_item_id' => $gloss->id], $this->header($editor))->assertStatus(200);

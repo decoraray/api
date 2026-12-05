@@ -134,6 +134,15 @@ class OrderController extends Controller
 
         $oldStatus = $order->status instanceof OrderStatus ? $order->status->value : $order->status;
 
+        // Cancelling or returning needs its own permission; it is refused before anything happens.
+        abort_if(
+            in_array($status, [OrderStatus::CANCELED, OrderStatus::RETURNED], true)
+                && $oldStatus !== $status->value
+                && !$request->user()?->can('orders.cancel'),
+            403,
+            'This action is unauthorized.'
+        );
+
         $order->update([
             'status' => $status->value
         ]);

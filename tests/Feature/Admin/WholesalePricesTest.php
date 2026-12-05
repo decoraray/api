@@ -28,11 +28,11 @@ class WholesalePricesTest extends TestCase
         return ['Authorization' => 'Bearer ' . AuthService::createToken($user)];
     }
 
-    /** Role with catalog.view/edit, prices.view, quotes.manage, settings.manage but NOT prices.wholesale. */
+    /** Role with catalogue and quote rights, prices.view, settings.manage but NOT prices.wholesale. */
     private function tempHeader(): array
     {
         $role = Role::create(['name' => 'TempNoWholesale', 'guard_name' => 'web']);
-        $role->givePermissionTo(['catalog.view', 'catalog.edit', 'prices.view', 'quotes.manage', 'settings.manage']);
+        $role->givePermissionTo(['catalog.view', 'products.edit', 'products.delete', 'prices.edit', 'categories.manage', 'discounts.manage', 'prices.view', 'quotes.view', 'quotes.edit', 'quotes.discount', 'quotes.convert', 'settings.manage']);
 
         return $this->header('TempNoWholesale');
     }

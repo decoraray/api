@@ -76,7 +76,7 @@ class OneOffProductVisibilityTest extends TestCase
         $this->assertSame(['میز معمولی'], $titles('/api/v1/admin/products', $catalog));
         $this->assertSame(['جلومبلی خانم احمدی'], $titles('/api/v1/admin/products?one_off=1', $catalog));
 
-        foreach (['orders.create', 'quotes.manage'] as $permission) {
+        foreach (['orders.create', 'quotes.view'] as $permission) {
             $this->getJson('/api/v1/admin/products/one-off?search=' . urlencode('احمدی'), $this->header($permission))
                 ->assertStatus(200)
                 ->assertJsonPath('data.0.title', 'جلومبلی خانم احمدی')

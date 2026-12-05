@@ -22,11 +22,12 @@ class OrderShowAdminResource extends JsonResource
             'user_id' => $this->user_id,
             'name' => $this->user->name . ' ' . $this->user->surname,
             'uuid' => $this->uuid,
-            'address' => $this->address,
+            // The customer's contact details are absent, not null, without orders.contact (the city stays for shipping).
+            'address' => $this->when($request->user()?->can('orders.contact'), $this->address),
             'city' => $this->city,
-            'county' => $this->county,
-            'postal_code' => $this->postal_code,
-            'phone' => $this->phone,
+            'county' => $this->when($request->user()?->can('orders.contact'), $this->county),
+            'postal_code' => $this->when($request->user()?->can('orders.contact'), $this->postal_code),
+            'phone' => $this->when($request->user()?->can('orders.contact'), $this->phone),
             'status' => $status,
             'status_color' => OrderStatus::tryFrom($status)->color(),
             'shipping' => $this->shipping?->name,
@@ -57,13 +58,13 @@ class OrderShowAdminResource extends JsonResource
             'lines_locked_reason' => $this->linesLockedReason(),
             'can_record_payment' => !$this->isClosed() && $this->payableTotal() > $this->paidAmount(),
             'notifications' => $this->notifications()->latest('id')->get()
-                ->map(fn ($n) => [
+                ->map(fn ($n) => array_filter([
                     'event' => $n->event,
-                    'phone' => $n->phone,
+                    'phone' => $request->user()?->can('orders.contact') ? $n->phone : null,
                     'status' => $n->status,
                     'error' => $n->error,
                     'created_at' => $n->created_at,
-                ])->values(),
+                ], fn ($v, $k) => $k !== 'phone' || $v !== null, ARRAY_FILTER_USE_BOTH))->values(),
         ];
     }
 }

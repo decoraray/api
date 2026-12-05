@@ -171,7 +171,7 @@ class ReminderService
             $out['follow_ups'] = $mine['follow_ups'];
             $out['idle_leads'] = $mine['idle_leads'];
         }
-        if ($user->can('quotes.manage')) {
+        if ($user->can('quotes.view')) {
             $out['open_quotes'] = $mine['open_quotes'];
         }
 

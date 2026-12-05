@@ -201,7 +201,7 @@ class DesignApiTest extends CuttingTestCase
             $this->json($method, $url, $body, $sales)->assertStatus(403);
         }
 
-        foreach (['orders.create', 'quotes.manage', 'production.view', 'bom.manage'] as $permission) {
+        foreach (['orders.create', 'quotes.view', 'production.view', 'bom.manage'] as $permission) {
             $headers = $this->withPermission($permission);
             $this->getJson("/api/v1/admin/products/{$product}/designs", $headers)->assertStatus(200);
             $this->getJson("/api/v1/admin/designs/{$design->id}/sheet", $headers)->assertStatus(200);

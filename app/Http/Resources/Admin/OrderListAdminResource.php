@@ -22,7 +22,7 @@ class OrderListAdminResource extends JsonResource
             'uuid' => $this->uuid,
             'user' => $this->user->fullName,
             'city' => $this->city,
-            'phone' => $this->phone,
+            'phone' => $this->when($request->user()?->can('orders.contact'), $this->phone),
             'status' => $status,
             'total' => $this->when($request->user()?->can('prices.view'), $this->total),
             'shipping' => $this->shipping?->name,

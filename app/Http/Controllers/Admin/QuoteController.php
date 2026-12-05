@@ -52,6 +52,7 @@ class QuoteController extends Controller
     public function store(Request $request, Settings $settings)
     {
         $data = $this->validated($request);
+        $this->assertDiscountAllowed($request, $data, 0);
         $data['notes'] = array_key_exists('notes', $data) && $request->has('notes') ? $data['notes'] : $settings->get('default_notes');
         $data['deposit_percent'] = $data['deposit_percent'] ?? (int) $settings->get('default_deposit_percent', 60);
 
@@ -78,6 +79,7 @@ class QuoteController extends Controller
     {
         $this->assertEditable($quote);
         $data = $this->validated($request);
+        $this->assertDiscountAllowed($request, $data, (int) $quote->discount);
         $data['deposit_percent'] = $data['deposit_percent'] ?? $quote->deposit_percent;
 
         DB::transaction(function () use ($quote, $data) {
@@ -140,6 +142,9 @@ class QuoteController extends Controller
             'receipt_ids.*' => ['integer', 'distinct'],
         ]);
 
+        // The first payment makes the order, which needs its own permission; later payments do not.
+        abort_if(!$quote->order_id && !$request->user()?->can('quotes.convert'), 403, 'This action is unauthorized.');
+
         $quote = $service->recordPayment($quote, (int) $data['amount'], $data['method'], $data['paid_at'], $data['reference'] ?? null, $request->user(), $data['receipt_ids'] ?? []);
 
         return (new QuoteAdminResource($this->loaded($quote)))->response()->setStatusCode(201);
@@ -180,6 +185,16 @@ class QuoteController extends Controller
         if ($quote->lead_id) {
             app(LeadService::class)->quoteSent($quote);
         }
+    }
+
+    /** A discount can be given or changed only with quotes.discount; leaving it as it was is always fine. */
+    private function assertDiscountAllowed(Request $request, array $data, int $current): void
+    {
+        abort_if(
+            (int) ($data['discount'] ?? 0) !== $current && !$request->user()?->can('quotes.discount'),
+            403,
+            'This action is unauthorized.'
+        );
     }
 
     private function assertEditable(Quote $quote): void
