@@ -185,6 +185,82 @@ class DesignPricingApiTest extends VariationTestCase
         $this->postJson($url, ['variation_ids' => []], $owner)->assertStatus(422)->assertJsonValidationErrors('approve');
     }
 
+    public function test_each_variation_takes_its_chosen_price()
+    {
+        [$design, $plain, $gloss] = $this->shared();
+        $typed = $this->variationOf($design, $this->material('رزین', $this->body16()));
+        $own = $this->variationOf($design, $this->material('گلاس دو', $this->gloss()));
+        $owner = $this->header('SuperAdmin');
+        $designPrice = $this->getJson("/api/v1/admin/designs/{$design->id}/variation-prices", $owner)->json('design_price');
+        $listed = $this->getJson("/api/v1/admin/products/{$design->product_id}/designs", $owner)->json('data.0.suggested_price');
+        $this->assertSame($listed, $designPrice);
+        $ownPrice = $this->suggested($owner, $own);
+        $this->assertNotSame($designPrice, $ownPrice);
+
+        $this->postJson("/api/v1/admin/designs/{$design->id}/apply-suggested-prices", [
+            'variation_ids' => [$gloss->id, $typed->id, $own->id], 'approve' => false,
+            'choices' => [
+                ['variation_id' => $gloss->id, 'source' => 'design'],
+                ['variation_id' => $typed->id, 'source' => 'custom', 'price' => 8_123_000],
+            ],
+        ], $owner)->assertStatus(200)->assertJsonCount(3, 'applied');
+
+        $this->assertEquals($designPrice, $gloss->fresh()->price);
+        $this->assertEquals(8_123_000, $typed->fresh()->price);
+        $this->assertEquals($ownPrice, $own->fresh()->price);
+        $this->assertEquals(7_000_000, $plain->fresh()->price);
+        $log = Activity::where('subject_type', Variation::class)->where('subject_id', $typed->id)->latest('id')->first();
+        $this->assertEquals([7_000_000, 8_123_000], [$log->properties['old']['price'], $log->properties['attributes']['price']]);
+    }
+
+    public function test_a_typed_price_needs_prices_edit_but_the_design_price_does_not()
+    {
+        [$design, $plain, $gloss] = $this->shared();
+        $url = "/api/v1/admin/designs/{$design->id}/apply-suggested-prices";
+        $body = fn (array $choice) => ['variation_ids' => [$gloss->id], 'approve' => false, 'choices' => [['variation_id' => $gloss->id] + $choice]];
+        $pusher = $this->withPermissions('designs.push-prices', 'costs.view');
+
+        $this->postJson($url, $body(['source' => 'custom', 'price' => 5_000_000]), $pusher)->assertStatus(403);
+        $this->assertEquals(9_000_000, $gloss->fresh()->price);
+        $this->postJson($url, $body(['source' => 'design']), $pusher)->assertStatus(200);
+        $this->assertNotEquals(9_000_000, $gloss->fresh()->price);
+        $this->postJson($url, $body(['source' => 'custom', 'price' => 5_000_000]), $this->withPermissions('designs.push-prices', 'costs.view', 'prices.edit'))->assertStatus(200);
+        $this->assertEquals(5_000_000, $gloss->fresh()->price);
+    }
+
+    public function test_choices_are_validated_and_nothing_changes()
+    {
+        [$design, $plain, $gloss] = $this->shared();
+        $url = "/api/v1/admin/designs/{$design->id}/apply-suggested-prices";
+        $owner = $this->header('SuperAdmin');
+        $bad = [
+            ['variation_id' => $plain->id, 'source' => 'custom'],
+            ['variation_id' => $plain->id, 'source' => 'custom', 'price' => 0],
+            ['variation_id' => $plain->id, 'source' => 'custom', 'price' => 1.5],
+            ['variation_id' => $plain->id, 'source' => 'other'],
+            ['variation_id' => $gloss->id, 'source' => 'design'],
+        ];
+        foreach ($bad as $choice) {
+            $this->postJson($url, ['variation_ids' => [$plain->id], 'approve' => true, 'choices' => [$choice]], $owner)->assertStatus(422);
+        }
+        $this->assertEquals(7_000_000, $plain->fresh()->price);
+        $this->assertFalse($design->fresh()->isApproved());
+    }
+
+    public function test_a_typed_price_works_without_a_suggestion_and_a_missing_design_price_is_skipped()
+    {
+        $bare = $this->design(Product::factory()->create(['title' => 'BARE', 'active' => true]));
+        $a = $this->variationOf($bare, null, ['price' => 500]);
+        $b = $this->variationOf($bare, null, ['price' => 500]);
+
+        $this->postJson("/api/v1/admin/designs/{$bare->id}/apply-suggested-prices", [
+            'variation_ids' => [$a->id, $b->id], 'approve' => false,
+            'choices' => [['variation_id' => $a->id, 'source' => 'custom', 'price' => 900], ['variation_id' => $b->id, 'source' => 'design']],
+        ], $this->header('SuperAdmin'))->assertStatus(200)->assertJsonPath('skipped.0.variation_id', $b->id);
+
+        $this->assertEquals([900, 500], [$a->fresh()->price, $b->fresh()->price]);
+    }
+
     public function test_the_approval_rolls_back_when_a_price_cannot_be_saved()
     {
         [$design, $plain] = $this->shared();
