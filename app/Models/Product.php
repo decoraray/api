@@ -216,6 +216,23 @@ class Product extends Model
         return $this->oldPrice - $discount;
     }
 
+    /**
+     * The cheapest active variation before any deal: the price the storefront shows for a product as a whole.
+     * Unpriced (0) variations are ignored.
+     */
+    public function getLowestOldPriceAttribute()
+    {
+        return $this->variations->where('active', 1)->where('price', '>', 0)->min('price') ?? 0;
+    }
+
+    /** The lowest price after the product's active deal. */
+    public function getLowestPriceAttribute()
+    {
+        $discount = $this->deal ? $this->lowestOldPrice * $this->deal->discount / 100 : 0;
+
+        return $this->lowestOldPrice - $discount;
+    }
+
     public function getAvailabilityAttribute()
     {
         return $this->variations->sum('stock') > 0 ? 'instock' : 'outofstock';
@@ -294,14 +311,23 @@ class Product extends Model
         }
     }
 
+    /** SQL twin of lowestOldPrice, so sorting by price follows the price shown on the cards. */
+    private static function lowestPriceQuery()
+    {
+        return Variation::selectRaw('min(price)')
+            ->whereColumn('variations.product_id', 'products.id')
+            ->where('active', 1)
+            ->where('price', '>', 0);
+    }
+
     public function scopePriceAsc($query)
     {
-        $query->orderBy('average_price', 'asc');
+        $query->orderBy(self::lowestPriceQuery(), 'asc');
     }
 
     public function scopePriceDesc($query)
     {
-        $query->orderBy('average_price', 'desc');
+        $query->orderBy(self::lowestPriceQuery(), 'desc');
     }
 
     public function scopeNewest($query)

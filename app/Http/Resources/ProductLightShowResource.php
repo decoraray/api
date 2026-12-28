@@ -19,9 +19,9 @@ class ProductLightShowResource extends JsonResource
             'title' => $this->title,
             'slug' => $this->slug,
             'thumbnail' => $this->images->isNotEmpty() ? $this->thumbnail->imagePath  : null,
-            'old_price' => $this->oldPrice,
+            'old_price' => $this->lowestOldPrice,
             'discount' => $this->deal ? $this->deal->discount : 0,
-            'price' => $this->averagePrice,
+            'price' => $this->lowestPrice,
         ];
     }
 }
