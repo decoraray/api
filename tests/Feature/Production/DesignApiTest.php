@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Production;
 
+use App\Models\BomLine;
+use App\Models\CostAdder;
+use App\Models\DesignAdder;
 use App\Models\Item;
 use App\Models\Order;
 use App\Models\Product;
@@ -47,6 +50,49 @@ class DesignApiTest extends CuttingTestCase
         $this->postJson("/api/v1/admin/products/{$product->id}/designs", ['name' => '۱۸۰ سانتی'], $headers)
             ->assertStatus(422)->assertJsonValidationErrors('name');
         $this->assertSame(2, ProductDesign::count());
+    }
+
+    public function test_copy_from_another_product()
+    {
+        $source = $this->design($this->damtv220());
+        $source->update(['dimensions' => '220*40*40', 'note' => 'یادداشت', 'approved_at' => now()]);
+        $hinge = $this->stock(0);
+        BomLine::create(['design_id' => $source->id, 'stock_item_id' => $hinge->id, 'quantity' => 4]);
+        $vacuum = CostAdder::create(['name' => 'پرس وکیوم', 'group' => 'vacuum', 'basis' => 'service', 'unit' => 'square_metre', 'unit_cost' => 350000]);
+        DesignAdder::create(['design_id' => $source->id, 'cost_adder_id' => $vacuum->id, 'quantity' => 1.8]);
+        $other = Product::factory()->create();
+        $url = "/api/v1/admin/products/{$other->id}/designs";
+        $payload = ['name' => 'استاندارد', 'copy_from_design_id' => $source->id];
+
+        $this->postJson($url, $payload, $this->header('Sales'))->assertStatus(403);
+
+        $id = $this->postJson($url, $payload + ['dimensions' => null, 'note' => null], $this->header('Technic'))
+            ->assertStatus(201)
+            ->assertJsonPath('data.product_id', $other->id)
+            ->assertJsonPath('data.parts_count', 7)
+            ->assertJsonPath('data.is_default', true)
+            ->assertJsonPath('data.approved', false)
+            ->assertJsonPath('data.dimensions', null)
+            ->assertJsonPath('data.note', null)
+            ->json('data.id');
+
+        $copy = ProductDesign::findOrFail($id);
+        $this->assertEquals([[$hinge->id, 4.0]], $copy->bomLines()->get()->map(fn ($l) => [$l->stock_item_id, $l->quantity])->all());
+        $this->assertEquals([[$vacuum->id, 1.8]], $copy->adders()->get()->map(fn ($a) => [$a->cost_adder_id, (float) $a->quantity])->all());
+
+        $copy->parts()->first()->update(['length_mm' => 1600]);
+        $source->refresh();
+        $this->assertTrue($source->isApproved());
+        $this->assertSame([2000, 7], [$source->parts()->first()->length_mm, $source->parts()->count()]);
+    }
+
+    public function test_copy_from_a_missing_design()
+    {
+        $product = Product::factory()->create();
+
+        $this->postJson("/api/v1/admin/products/{$product->id}/designs", ['name' => 'x', 'copy_from_design_id' => 999], $this->header('Technic'))
+            ->assertStatus(422)->assertJsonValidationErrors('copy_from_design_id');
+        $this->assertSame(0, ProductDesign::count());
     }
 
     public function test_fit_warning_uses_the_design_dimensions_then_the_products()

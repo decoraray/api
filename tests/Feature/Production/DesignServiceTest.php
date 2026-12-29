@@ -46,10 +46,6 @@ class DesignServiceTest extends CuttingTestCase
 
         $copy->parts()->first()->update(['length_mm' => 1800]);
         $this->assertSame(2000, $source->parts()->first()->length_mm);
-
-        $other = Product::factory()->create();
-        $this->expectException(ValidationException::class);
-        $this->designs()->create($other, ['name' => 'x', 'copy_from_design_id' => $source->id], null);
     }
 
     public function test_one_product_default()
