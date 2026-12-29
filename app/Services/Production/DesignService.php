@@ -17,7 +17,10 @@ class DesignService
 {
     public const STANDARD = 'استاندارد';
 
-    /** A new design, blank or a copy of another design of the same product. A product's first design becomes its default. */
+    /**
+     * A new design, blank or a copy of any product's design. A product's first design becomes its default.
+     * Blank dimensions and note follow the source only within a product: another product's size must not slip in unseen.
+     */
     public function create(Product $product, array $data, ?User $user): ProductDesign
     {
         return DB::transaction(function () use ($product, $data, $user) {
@@ -26,19 +29,20 @@ class DesignService
 
             $source = null;
             if (!empty($data['copy_from_design_id'])) {
-                $source = ProductDesign::where('product_id', $product->id)->find($data['copy_from_design_id']);
+                $source = ProductDesign::find($data['copy_from_design_id']);
                 if (!$source) {
-                    throw ValidationException::withMessages(['copy_from_design_id' => ['طرح مبدأ باید از همین محصول باشد.']]);
+                    throw ValidationException::withMessages(['copy_from_design_id' => ['طرح مبدأ پیدا نشد.']]);
                 }
             }
 
+            $sameProduct = $source && (int) $source->product_id === (int) $product->id ? $source : null;
             $isFirst = !ProductDesign::where('product_id', $product->id)->exists();
 
             $design = ProductDesign::create([
                 'product_id' => $product->id,
                 'name' => $data['name'],
-                'dimensions' => $data['dimensions'] ?? $source?->dimensions,
-                'note' => $data['note'] ?? $source?->note,
+                'dimensions' => $data['dimensions'] ?? $sameProduct?->dimensions,
+                'note' => $data['note'] ?? $sameProduct?->note,
                 'created_by' => $user?->id,
             ]);
 
